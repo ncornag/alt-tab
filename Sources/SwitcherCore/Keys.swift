@@ -6,6 +6,8 @@ public enum KeyAction: Equatable {
 
 private let tabKey: Int64 = 48
 private let escKey: Int64 = 53
+private let leftKey: Int64 = 123
+private let rightKey: Int64 = 124
 
 public func classify(type: CGEventType, keyCode: Int64, flags: CGEventFlags, active: Bool) -> KeyAction {
     let cmdOnly = flags.contains(.maskCommand) && flags.isDisjoint(with: [.maskControl, .maskAlternate])
@@ -16,6 +18,10 @@ public func classify(type: CGEventType, keyCode: Int64, flags: CGEventFlags, act
         return .swallow
     case .keyDown where keyCode == escKey && active:
         return .escape
+    case .keyDown where active && keyCode == leftKey:
+        return .shiftTab
+    case .keyDown where active && keyCode == rightKey:
+        return .tab
     case .flagsChanged where active && !flags.contains(.maskCommand):
         return .cmdReleased
     case .keyDown where active, .keyUp where active:

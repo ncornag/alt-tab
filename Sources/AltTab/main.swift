@@ -200,7 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 render()
                 panel.present()
                 #if DEBUG
-                print(String(format: "strip shown in %.1f ms", Date().timeIntervalSince(start) * 1000))
+                FileHandle.standardError.write(String(format: "strip shown in %.1f ms\n", Date().timeIntervalSince(start) * 1000).data(using: .utf8)!)
                 #endif
             case .redraw:
                 render()

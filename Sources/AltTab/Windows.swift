@@ -15,10 +15,11 @@ final class Windows {
     func current() -> [WindowItem] {
         let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
             as? [[String: Any]] ?? []
-        let regular = Set(NSWorkspace.shared.runningApplications
-            .filter { $0.activationPolicy == .regular && !$0.isHidden }
+        // Menu-bar-only (accessory) apps count too when they have a normal window, e.g. a settings window.
+        let apps = Set(NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy != .prohibited && !$0.isHidden }
             .map(\.processIdentifier))
-        return switchableWindows(info, regularPIDs: regular, ownPID: ownPID)
+        return switchableWindows(info, appPIDs: apps, ownPID: ownPID)
     }
 
     /// Re-reads titles of each app's windows, dropping cached windows the app no longer has.

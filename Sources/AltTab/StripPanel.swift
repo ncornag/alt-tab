@@ -5,11 +5,13 @@ struct Tile {
     let title: String
 }
 
-/// The horizontal strip of window tiles (mockup option A).
+/// The horizontal strip of window icons, with the selected window's title underneath.
 final class StripPanel: NSPanel {
     var onHover: (Int) -> Void = { _ in }
     var onClick: (Int) -> Void = { _ in }
     private let stack = NSStackView()
+    private let titleLabel = NSTextField(labelWithString: "")
+    private var titleCenter: NSLayoutConstraint?
     /// Mouse position when the strip appeared; hover is ignored until the mouse leaves it,
     /// so a resting cursor under the strip can't steal the keyboard selection.
     private var restingMouse: NSPoint?
@@ -33,14 +35,29 @@ final class StripPanel: NSPanel {
 
         stack.orientation = .horizontal
         stack.spacing = 6
-        stack.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
+        stack.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 0, right: 14)
         stack.translatesAutoresizingMaskIntoConstraints = false
+
+        titleLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        titleLabel.textColor = NSColor(white: 0.95, alpha: 1)
+        titleLabel.alignment = .center
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.maximumNumberOfLines = 1
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
         blur.addSubview(stack)
+        blur.addSubview(titleLabel)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: blur.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: blur.trailingAnchor),
             stack.topAnchor.constraint(equalTo: blur.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: blur.bottomAnchor),
+            titleLabel.topAnchor.constraint(equalTo: stack.bottomAnchor, constant: 6),
+            titleLabel.bottomAnchor.constraint(equalTo: blur.bottomAnchor, constant: -12),
+            // the title may span over neighbouring icons, but stays inside the strip
+            titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: blur.leadingAnchor, constant: 14),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: blur.trailingAnchor, constant: -14),
+            titleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
         ])
         contentView = blur
     }
@@ -56,7 +73,14 @@ final class StripPanel: NSPanel {
         for (i, view) in views.enumerated() {
             view.configure(tiles[i], selected: i == selected)
         }
-        setContentSize(stack.fittingSize)
+        if views.indices.contains(selected) {
+            titleLabel.stringValue = tiles[selected].title
+            titleCenter?.isActive = false
+            titleCenter = titleLabel.centerXAnchor.constraint(equalTo: views[selected].centerXAnchor)
+            titleCenter?.priority = .defaultHigh  // yields to the strip edges
+            titleCenter?.isActive = true
+        }
+        if let content = contentView { setContentSize(content.fittingSize) }
         if isVisible { centerOnMainScreen() }
     }
 
@@ -98,48 +122,30 @@ private final class TileView: NSView {
     private let index: Int
     private weak var panel: StripPanel?
     private let image = NSImageView()
-    private let label = NSTextField(labelWithString: "")
 
     init(index: Int, scale: CGFloat, panel: StripPanel) {
         self.index = index
         self.panel = panel
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = 12
-
+        layer?.cornerRadius = 14 * scale
         image.imageScaling = .scaleProportionallyUpOrDown  // app icons report a 32 pt size
-        label.font = .systemFont(ofSize: 12)
-        label.textColor = NSColor(white: 0.93, alpha: 1)
-        label.alignment = .center
-        label.lineBreakMode = .byTruncatingTail
-        label.maximumNumberOfLines = 1
-        label.cell?.truncatesLastVisibleLine = true
-
-        let column = NSStackView(views: [image, label])
-        column.orientation = .vertical
-        column.spacing = 6
-        column.edgeInsets = NSEdgeInsets(top: 8, left: 4, bottom: 8, right: 4)
-        column.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(column)
-        let iconSide = 64 * scale
+        image.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(image)
         NSLayoutConstraint.activate([
             widthAnchor.constraint(equalToConstant: 96 * scale),
-            column.leadingAnchor.constraint(equalTo: leadingAnchor),
-            column.trailingAnchor.constraint(equalTo: trailingAnchor),
-            column.topAnchor.constraint(equalTo: topAnchor),
-            column.bottomAnchor.constraint(equalTo: bottomAnchor),
-            image.widthAnchor.constraint(equalToConstant: iconSide),
-            image.heightAnchor.constraint(equalToConstant: iconSide),
-            label.widthAnchor.constraint(equalTo: column.widthAnchor, constant: -8),
+            heightAnchor.constraint(equalToConstant: 96 * scale),
+            image.widthAnchor.constraint(equalToConstant: 80 * scale),
+            image.heightAnchor.constraint(equalToConstant: 80 * scale),
+            image.centerXAnchor.constraint(equalTo: centerXAnchor),
+            image.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
-        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     func configure(_ tile: Tile, selected: Bool) {
         image.image = tile.icon
-        label.stringValue = tile.title
         layer?.backgroundColor = selected ? NSColor(white: 1, alpha: 0.18).cgColor : nil
     }
 
