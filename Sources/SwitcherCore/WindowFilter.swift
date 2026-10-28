@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// Filters `CGWindowListCopyWindowInfo` output (front-to-back) down to switchable windows, keeping order.
-public func switchableWindows(_ info: [[String: Any]], regularPIDs: Set<Int32>, ownPID: Int32) -> [WindowRef] {
+public func switchableWindows(_ info: [[String: Any]], regularPIDs: Set<Int32>, ownPID: Int32) -> [WindowItem] {
     info.compactMap { w in
         func num(_ key: CFString) -> NSNumber? { w[key as String] as? NSNumber }
         guard let id = num(kCGWindowNumber)?.uint32Value,
@@ -15,7 +15,7 @@ public func switchableWindows(_ info: [[String: Any]], regularPIDs: Set<Int32>, 
               ((bounds["Width"] as? NSNumber)?.doubleValue ?? 0) >= 50,
               ((bounds["Height"] as? NSNumber)?.doubleValue ?? 0) >= 50
         else { return nil }
-        return WindowRef(windowID: id, pid: pid)
+        return WindowItem(windowID: id, pid: pid)
     }
 }
 

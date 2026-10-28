@@ -1,0 +1,87 @@
+import AppKit
+import ApplicationServices
+import SwitcherCore
+
+private let axTimeout: Float = 0.1
+
+/// Live window source. Public API is main-thread only; AX calls always run on background queues.
+final class Windows {
+    private(set) var titles: [UInt32: String] = [:]
+    private var axWindows: [UInt32: AXUIElement] = [:]
+    private let focusQueue = DispatchQueue(label: "focus", qos: .userInteractive)
+    private let ownPID = ProcessInfo.processInfo.processIdentifier
+
+    func current() -> [WindowItem] {
+        let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        let regular = Set(NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && !$0.isHidden }
+            .map(\.processIdentifier))
+        return switchableWindows(info, regularPIDs: regular, ownPID: ownPID)
+    }
+
+    func refreshTitles(for pids: Set<Int32>, done: @escaping () -> Void) {
+        let group = DispatchGroup()
+        for pid in pids {
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                let found = Self.axWindows(of: pid)
+                DispatchQueue.main.async {
+                    for w in found {
+                        self.axWindows[w.id] = w.element
+                        self.titles[w.id] = w.title
+                    }
+                    group.leave()
+                }
+            }
+        }
+        group.notify(queue: .main, execute: done)
+    }
+
+    func title(for ref: WindowItem) -> String {
+        displayTitle(titles[ref.windowID], appName: NSRunningApplication(processIdentifier: ref.pid)?.localizedName ?? "")
+    }
+
+    func icon(for pid: Int32) -> NSImage {
+        NSRunningApplication(processIdentifier: pid)?.icon ?? NSWorkspace.shared.icon(for: .application)
+    }
+
+    func focus(_ ref: WindowItem) {
+        let cached = axWindows[ref.windowID]
+        focusQueue.async {
+            let app = AXUIElementCreateApplication(ref.pid)
+            AXUIElementSetMessagingTimeout(app, axTimeout)
+            if let window = cached ?? Self.axWindows(of: ref.pid).first(where: { $0.id == ref.windowID })?.element {
+                AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+                AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+            }
+            // ponytail: AX activation; if switches get dropped under macOS cooperative activation, use private _SLPSSetFrontProcessWithOptions
+            if AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue) != .success {
+                DispatchQueue.main.async { NSRunningApplication(processIdentifier: ref.pid)?.activate() }
+            }
+        }
+    }
+
+    /// Blocking AX query (bounded by the messaging timeout); call off the main thread.
+    private static func axWindows(of pid: Int32) -> [(id: UInt32, title: String?, element: AXUIElement)] {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, axTimeout)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
+              let windows = value as? [AXUIElement] else { return [] }
+        return windows.compactMap { w in
+            AXUIElementSetMessagingTimeout(w, axTimeout)
+            var id: CGWindowID = 0
+            guard _AXUIElementGetWindow(w, &id) == .success else { return nil }
+            var title: CFTypeRef?
+            AXUIElementCopyAttributeValue(w, kAXTitleAttribute as CFString, &title)
+            return (id, title as? String, w)
+        }
+    }
+}
+
+@_silgen_name("_AXUIElementGetWindow")
+func _AXUIElementGetWindow(_ element: AXUIElement, _ id: UnsafeMutablePointer<CGWindowID>) -> AXError
+
+@_silgen_name("CGSSetSymbolicHotKeyEnabled")
+func CGSSetSymbolicHotKeyEnabled(_ hotKey: Int32, _ enabled: Bool) -> Int32

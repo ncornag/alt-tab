@@ -1,4 +1,4 @@
-public struct WindowRef: Equatable, Hashable {
+public struct WindowItem: Equatable, Hashable {
     public let windowID: UInt32
     public let pid: Int32
     public init(windowID: UInt32, pid: Int32) {
@@ -8,20 +8,20 @@ public struct WindowRef: Equatable, Hashable {
 }
 
 public enum SwitcherEvent: Equatable {
-    case tab(windows: [WindowRef]), shiftTab(windows: [WindowRef])  // windows used only to open a session
+    case tab(windows: [WindowItem]), shiftTab(windows: [WindowItem])  // windows used only to open a session
     case escape, cmdReleased
     case delayElapsed(cmdHeld: Bool)
     case hover(Int), click(Int)
-    case windowsChanged([WindowRef])
+    case windowsChanged([WindowItem])
 }
 
 public enum Effect: Equatable {
-    case startDelay, show, redraw, hide, focus(WindowRef)
+    case startDelay, show, redraw, hide, focus(WindowItem)
 }
 
 /// Pure Cmd-Tab session logic; the app feeds it events and executes the returned effects.
 public struct Switcher {
-    public private(set) var items: [WindowRef] = []
+    public private(set) var items: [WindowItem] = []
     public private(set) var selected = 0
     public private(set) var isActive = false
     public private(set) var isVisible = false
@@ -60,7 +60,7 @@ public struct Switcher {
         }
     }
 
-    private mutating func step(_ delta: Int, opening windows: [WindowRef]) -> [Effect] {
+    private mutating func step(_ delta: Int, opening windows: [WindowItem]) -> [Effect] {
         guard isActive else {
             guard !windows.isEmpty else { return [] }
             items = windows
