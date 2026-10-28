@@ -61,7 +61,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Warm up enumeration, titles and the panel's first draw (~150 ms cold) so the first Cmd-Tab is fast.
         let current = windows.current()
         windows.refreshTitles(for: Set(current.map(\.pid))) {}
-        panel.warmUp(current.map { Tile(icon: windows.icon(for: $0.pid), title: windows.title(for: $0)) })
+        windows.refreshBadges {}
+        panel.warmUp(current.map { Tile(icon: windows.icon(for: $0.pid), title: windows.title(for: $0), badge: windows.badge(for: $0.pid)) })
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [unowned self] in
             if !switcher.isVisible { panel.dismiss() }  // a real Cmd-Tab may have shown it meanwhile
         }
@@ -175,6 +176,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         windows.refreshTitles(for: Set(switcher.items.map(\.pid))) { [unowned self] in
             if switcher.isVisible { render() }
         }
+        windows.refreshBadges { [unowned self] in
+            if switcher.isVisible { render() }
+        }
     }
 
     private func run(_ event: SwitcherEvent) {
@@ -214,7 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func render() {
-        panel.render(switcher.items.map { Tile(icon: windows.icon(for: $0.pid), title: windows.title(for: $0)) },
+        panel.render(switcher.items.map { Tile(icon: windows.icon(for: $0.pid), title: windows.title(for: $0), badge: windows.badge(for: $0.pid)) },
                      selected: switcher.selected)
     }
 }

@@ -3,6 +3,7 @@ import AppKit
 struct Tile {
     let icon: NSImage
     let title: String
+    let badge: String?  // the app's Dock badge, e.g. unread count
 }
 
 /// The horizontal strip of window icons, with the selected window's title underneath.
@@ -30,14 +31,13 @@ final class StripPanel: NSPanel {
         blur.state = .active
         blur.blendingMode = .behindWindow
         blur.wantsLayer = true
-        blur.layer?.cornerRadius = 26
+        blur.layer?.cornerRadius = 36
         blur.layer?.masksToBounds = true
         blur.layer?.borderWidth = 1
         blur.layer?.borderColor = NSColor(white: 1, alpha: 0.12).cgColor
 
         stack.orientation = .horizontal
         stack.spacing = 0  // icon images carry their own transparent margin
-        stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 0, right: 20)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
         titleLabel.font = .systemFont(ofSize: 13, weight: .medium)
@@ -51,15 +51,15 @@ final class StripPanel: NSPanel {
         blur.addSubview(stack)
         blur.addSubview(titleLabel)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: blur.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: blur.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: blur.topAnchor),
-            titleLabel.topAnchor.constraint(equalTo: stack.bottomAnchor, constant: 4),
-            titleLabel.bottomAnchor.constraint(equalTo: blur.bottomAnchor, constant: -14),
+            stack.leadingAnchor.constraint(equalTo: blur.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(equalTo: blur.trailingAnchor, constant: -24),
+            stack.topAnchor.constraint(equalTo: blur.topAnchor, constant: 22),
+            titleLabel.topAnchor.constraint(equalTo: stack.bottomAnchor, constant: 6),
+            titleLabel.bottomAnchor.constraint(equalTo: blur.bottomAnchor, constant: -10),
             // the title may span over neighbouring icons, but stays inside the strip
             titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: blur.leadingAnchor, constant: 14),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: blur.trailingAnchor, constant: -14),
-            titleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
+            titleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 160),
         ])
         contentView = blur
     }
@@ -68,7 +68,7 @@ final class StripPanel: NSPanel {
         var views = stack.arrangedSubviews.compactMap { $0 as? TileView }
         if views.count != tiles.count {
             let available = (NSScreen.main?.frame.width ?? 1440) * 0.9
-            let scale = min(1, available / (CGFloat(tiles.count) * 84 + 40))
+            let scale = min(1, available / (CGFloat(tiles.count) * 84 + 48))
             views = tiles.indices.map { TileView(index: $0, scale: scale, panel: self) }
             stack.setViews(views, in: .leading)
         }
@@ -101,7 +101,7 @@ final class StripPanel: NSPanel {
     }
 
     private func centerOnMainScreen() {
-        if let screen = NSScreen.main?.frame {
+        if let screen = NSScreen.main?.visibleFrame {
             setFrameOrigin(NSPoint(x: screen.midX - frame.width / 2, y: screen.midY - frame.height / 2))
         }
     }
@@ -126,6 +126,8 @@ private final class TileView: NSView {
     private let image = NSImageView()
     /// Selection ring hugging the icon's visible body (the image has a ~10% transparent margin).
     private let ring = CALayer()
+    private let badge = NSView()
+    private let badgeText = NSTextField(labelWithString: "")
 
     init(index: Int, scale: CGFloat, panel: StripPanel) {
         self.index = index
@@ -145,17 +147,40 @@ private final class TileView: NSView {
             image.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
         ring.frame = CGRect(x: 0, y: 0, width: side, height: side).insetBy(dx: 1 * scale, dy: 1 * scale)
-        ring.borderWidth = 3 * scale
+        ring.borderWidth = 3.5 * scale
         ring.cornerRadius = 20 * scale
         ring.borderColor = NSColor.controlAccentColor.cgColor
         ring.isHidden = true
         layer?.addSublayer(ring)
+
+        badge.wantsLayer = true
+        badge.layer?.backgroundColor = NSColor(red: 0.89, green: 0.27, blue: 0.23, alpha: 1).cgColor
+        badge.layer?.cornerRadius = 14 * scale
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        badgeText.font = .systemFont(ofSize: 16 * scale, weight: .medium)
+        badgeText.textColor = .white
+        badgeText.alignment = .center
+        badgeText.translatesAutoresizingMaskIntoConstraints = false
+        badge.addSubview(badgeText)
+        addSubview(badge)
+        NSLayoutConstraint.activate([
+            badge.heightAnchor.constraint(equalToConstant: 28 * scale),
+            badge.widthAnchor.constraint(greaterThanOrEqualTo: badge.heightAnchor),
+            badge.widthAnchor.constraint(greaterThanOrEqualTo: badgeText.widthAnchor, constant: 12 * scale),
+            // top-right corner of the icon's visible body, like the Dock
+            badge.centerXAnchor.constraint(equalTo: trailingAnchor, constant: -18 * scale),
+            badge.centerYAnchor.constraint(equalTo: topAnchor, constant: 17 * scale),
+            badgeText.centerXAnchor.constraint(equalTo: badge.centerXAnchor),
+            badgeText.centerYAnchor.constraint(equalTo: badge.centerYAnchor),
+        ])
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     func configure(_ tile: Tile, selected: Bool) {
         image.image = tile.icon
+        badge.isHidden = tile.badge == nil
+        badgeText.stringValue = tile.badge ?? ""
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         ring.isHidden = !selected

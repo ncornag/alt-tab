@@ -9,6 +9,7 @@ final class Windows {
     private var titles: [UInt32: String] = [:]
     private var axWindows: [UInt32: (pid: Int32, element: AXUIElement)] = [:]
     private var apps: [Int32: (name: String, icon: NSImage)] = [:]
+    private var badges: [String: String] = [:]  // app name → Dock badge
     private let focusQueue = DispatchQueue(label: "focus", qos: .userInteractive)
     private let ownPID = ProcessInfo.processInfo.processIdentifier
 
@@ -45,6 +46,21 @@ final class Windows {
             }
         }
         group.notify(queue: .main, execute: done)
+    }
+
+    /// Re-reads the Dock's badges (unread counts etc.) off the main thread.
+    func refreshBadges(done: @escaping () -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let found = Self.dockBadges()
+            DispatchQueue.main.async {
+                self.badges = found
+                done()
+            }
+        }
+    }
+
+    func badge(for pid: Int32) -> String? {
+        badges[app(pid).name]
     }
 
     /// Drops everything cached for an app that quit.
@@ -98,6 +114,32 @@ final class Windows {
                 }
             }
         }
+    }
+
+    /// Blocking AX query of the Dock's items (bounded by the messaging timeout); call off the main thread.
+    private static func dockBadges() -> [String: String] {
+        guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first
+        else { return [:] }
+        func children(_ el: AXUIElement) -> [AXUIElement] {
+            AXUIElementSetMessagingTimeout(el, axTimeout)
+            var value: CFTypeRef?
+            AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &value)
+            return value as? [AXUIElement] ?? []
+        }
+        func string(_ el: AXUIElement, _ attr: String) -> String? {
+            var value: CFTypeRef?
+            AXUIElementCopyAttributeValue(el, attr as CFString, &value)
+            return value as? String
+        }
+        var result: [String: String] = [:]
+        for list in children(AXUIElementCreateApplication(dock.processIdentifier)) {
+            for item in children(list) {
+                if let title = string(item, kAXTitleAttribute), let label = string(item, "AXStatusLabel"), !label.isEmpty {
+                    result[title] = label
+                }
+            }
+        }
+        return result
     }
 
     /// Blocking AX query (bounded by the messaging timeout); call off the main thread.
