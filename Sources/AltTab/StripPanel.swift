@@ -30,12 +30,14 @@ final class StripPanel: NSPanel {
         blur.state = .active
         blur.blendingMode = .behindWindow
         blur.wantsLayer = true
-        blur.layer?.cornerRadius = 18
+        blur.layer?.cornerRadius = 26
         blur.layer?.masksToBounds = true
+        blur.layer?.borderWidth = 1
+        blur.layer?.borderColor = NSColor(white: 1, alpha: 0.12).cgColor
 
         stack.orientation = .horizontal
-        stack.spacing = 6
-        stack.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 0, right: 14)
+        stack.spacing = 0  // icon images carry their own transparent margin
+        stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 0, right: 20)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
         titleLabel.font = .systemFont(ofSize: 13, weight: .medium)
@@ -52,8 +54,8 @@ final class StripPanel: NSPanel {
             stack.leadingAnchor.constraint(equalTo: blur.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: blur.trailingAnchor),
             stack.topAnchor.constraint(equalTo: blur.topAnchor),
-            titleLabel.topAnchor.constraint(equalTo: stack.bottomAnchor, constant: 6),
-            titleLabel.bottomAnchor.constraint(equalTo: blur.bottomAnchor, constant: -12),
+            titleLabel.topAnchor.constraint(equalTo: stack.bottomAnchor, constant: 4),
+            titleLabel.bottomAnchor.constraint(equalTo: blur.bottomAnchor, constant: -14),
             // the title may span over neighbouring icons, but stays inside the strip
             titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: blur.leadingAnchor, constant: 14),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: blur.trailingAnchor, constant: -14),
@@ -66,7 +68,7 @@ final class StripPanel: NSPanel {
         var views = stack.arrangedSubviews.compactMap { $0 as? TileView }
         if views.count != tiles.count {
             let available = (NSScreen.main?.frame.width ?? 1440) * 0.9
-            let scale = min(1, available / (CGFloat(tiles.count) * 102 + 28))
+            let scale = min(1, available / (CGFloat(tiles.count) * 84 + 40))
             views = tiles.indices.map { TileView(index: $0, scale: scale, panel: self) }
             stack.setViews(views, in: .leading)
         }
@@ -122,31 +124,42 @@ private final class TileView: NSView {
     private let index: Int
     private weak var panel: StripPanel?
     private let image = NSImageView()
+    /// Selection ring hugging the icon's visible body (the image has a ~10% transparent margin).
+    private let ring = CALayer()
 
     init(index: Int, scale: CGFloat, panel: StripPanel) {
         self.index = index
         self.panel = panel
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = 14 * scale
         image.imageScaling = .scaleProportionallyUpOrDown  // app icons report a 32 pt size
         image.translatesAutoresizingMaskIntoConstraints = false
         addSubview(image)
+        let side = 84 * scale
         NSLayoutConstraint.activate([
-            widthAnchor.constraint(equalToConstant: 96 * scale),
-            heightAnchor.constraint(equalToConstant: 96 * scale),
-            image.widthAnchor.constraint(equalToConstant: 80 * scale),
-            image.heightAnchor.constraint(equalToConstant: 80 * scale),
+            widthAnchor.constraint(equalToConstant: side),
+            heightAnchor.constraint(equalToConstant: side),
+            image.widthAnchor.constraint(equalToConstant: side),
+            image.heightAnchor.constraint(equalToConstant: side),
             image.centerXAnchor.constraint(equalTo: centerXAnchor),
             image.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
+        ring.frame = CGRect(x: 0, y: 0, width: side, height: side).insetBy(dx: 1 * scale, dy: 1 * scale)
+        ring.borderWidth = 3 * scale
+        ring.cornerRadius = 20 * scale
+        ring.borderColor = NSColor.controlAccentColor.cgColor
+        ring.isHidden = true
+        layer?.addSublayer(ring)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     func configure(_ tile: Tile, selected: Bool) {
         image.image = tile.icon
-        layer?.backgroundColor = selected ? NSColor(white: 1, alpha: 0.18).cgColor : nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        ring.isHidden = !selected
+        CATransaction.commit()
     }
 
     override func updateTrackingAreas() {
