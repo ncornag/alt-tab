@@ -8,7 +8,8 @@ public struct WindowItem: Equatable, Hashable {
 }
 
 public enum SwitcherEvent: Equatable {
-    case tab(windows: [WindowItem]), shiftTab(windows: [WindowItem])  // windows used only to open a session
+    // windows/skipFirst are used only to open a session; skipFirst = the first window is the current one
+    case tab(windows: [WindowItem], skipFirst: Bool = true), shiftTab(windows: [WindowItem])
     case escape, cmdReleased
     case delayElapsed(cmdHeld: Bool)
     case hover(Int), click(Int)
@@ -30,8 +31,8 @@ public struct Switcher {
 
     public mutating func handle(_ e: SwitcherEvent) -> [Effect] {
         switch e {
-        case .tab(let windows): return step(+1, opening: windows)
-        case .shiftTab(let windows): return step(-1, opening: windows)
+        case .tab(let windows, let skipFirst): return step(+1, opening: windows, skipFirst: skipFirst)
+        case .shiftTab(let windows): return step(-1, opening: windows, skipFirst: true)
         case .escape:
             guard isActive else { return [] }
             return reset()
@@ -60,11 +61,11 @@ public struct Switcher {
         }
     }
 
-    private mutating func step(_ delta: Int, opening windows: [WindowItem]) -> [Effect] {
+    private mutating func step(_ delta: Int, opening windows: [WindowItem], skipFirst: Bool) -> [Effect] {
         guard isActive else {
             guard !windows.isEmpty else { return [] }
             items = windows
-            selected = delta > 0 ? (windows.count > 1 ? 1 : 0) : windows.count - 1
+            selected = delta > 0 ? (skipFirst && windows.count > 1 ? 1 : 0) : windows.count - 1
             isActive = true
             isVisible = false
             return [.startDelay]

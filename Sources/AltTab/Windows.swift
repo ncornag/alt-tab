@@ -57,7 +57,18 @@ final class Windows {
             }
             // ponytail: AX activation; if switches get dropped under macOS cooperative activation, use private _SLPSSetFrontProcessWithOptions
             if AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue) != .success {
-                DispatchQueue.main.async { NSRunningApplication(processIdentifier: ref.pid)?.activate() }
+                DispatchQueue.main.async {
+                    guard let app = NSRunningApplication(processIdentifier: ref.pid) else { return }
+                    // activate() is cooperative since macOS 14 and ignored from a background app; relaunching
+                    // an already-running app via NSWorkspace activates it.
+                    if let url = app.bundleURL {
+                        let config = NSWorkspace.OpenConfiguration()
+                        config.activates = true
+                        NSWorkspace.shared.openApplication(at: url, configuration: config)
+                    } else {
+                        app.activate()
+                    }
+                }
             }
         }
     }

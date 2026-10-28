@@ -10,6 +10,9 @@ final class StripPanel: NSPanel {
     var onHover: (Int) -> Void = { _ in }
     var onClick: (Int) -> Void = { _ in }
     private let stack = NSStackView()
+    /// Mouse position when the strip appeared; hover is ignored until the mouse leaves it,
+    /// so a resting cursor under the strip can't steal the keyboard selection.
+    private var restingMouse: NSPoint?
 
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -60,11 +63,21 @@ final class StripPanel: NSPanel {
         if let screen = NSScreen.main?.frame {
             setFrameOrigin(NSPoint(x: screen.midX - frame.width / 2, y: screen.midY - frame.height / 2))
         }
+        restingMouse = NSEvent.mouseLocation
         orderFrontRegardless()
     }
 
     func dismiss() {
         orderOut(nil)
+    }
+
+    fileprivate func hovered(_ index: Int) {
+        if let rest = restingMouse {
+            let now = NSEvent.mouseLocation
+            guard hypot(now.x - rest.x, now.y - rest.y) > 3 else { return }
+            restingMouse = nil
+        }
+        onHover(index)
     }
 }
 
@@ -120,11 +133,12 @@ private final class TileView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
                                        owner: self))
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseEntered(with event: NSEvent) { panel?.onHover(index) }
+    override func mouseEntered(with event: NSEvent) { panel?.hovered(index) }
+    override func mouseMoved(with event: NSEvent) { panel?.hovered(index) }
     override func mouseDown(with event: NSEvent) { panel?.onClick(index) }
 }

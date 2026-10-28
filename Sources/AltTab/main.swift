@@ -104,6 +104,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
         }
         if let tap = EventTap(handler: { [unowned self] in handleKey($0, $1) }) {
+            tap.onReenabled = { [unowned self] in
+                if switcher.isActive && !CGEventSource.flagsState(.combinedSessionState).contains(.maskCommand) {
+                    run(.cmdReleased)  // the release happened while the tap was disabled
+                }
+            }
             self.tap = tap
         } else {
             if prompt { print("AltTab: waiting for Accessibility permission…") }
@@ -119,7 +124,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let wasActive = switcher.isActive
             if wasActive { run(.windowsChanged(windows.current())) }
             let list = wasActive ? [] : windows.current()
-            run(action == .tab ? .tab(windows: list) : .shiftTab(windows: list))
+            // If the frontmost app has no window (last one closed, desktop clicked), the first window is the previous one.
+            let skipFirst = list.first?.pid == NSWorkspace.shared.frontmostApplication?.processIdentifier
+            run(action == .tab ? .tab(windows: list, skipFirst: skipFirst) : .shiftTab(windows: list))
             if !wasActive && switcher.isActive {
                 windows.refreshTitles(for: Set(switcher.items.map(\.pid))) { [unowned self] in
                     if switcher.isVisible { render() }

@@ -5,6 +5,8 @@ import CoreGraphics
 final class EventTap {
     private var tap: CFMachPort?
     private let handler: (CGEventType, CGEvent) -> Bool
+    /// Called after macOS disabled the tap and it was re-enabled; events in between were missed.
+    var onReenabled: () -> Void = {}
 
     init?(handler: @escaping (CGEventType, CGEvent) -> Bool) {
         self.handler = handler
@@ -25,6 +27,7 @@ final class EventTap {
     private func handle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            onReenabled()
             return Unmanaged.passUnretained(event)
         }
         return handler(type, event) ? nil : Unmanaged.passUnretained(event)

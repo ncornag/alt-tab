@@ -18,6 +18,8 @@ public func classify(type: CGEventType, keyCode: Int64, flags: CGEventFlags, act
         return .escape
     case .flagsChanged where active && !flags.contains(.maskCommand):
         return .cmdReleased
+    case .keyDown where active, .keyUp where active:
+        return .swallow  // e.g. Cmd-Q / Cmd-W must not hit the app being left
     default:
         return .passThrough
     }
