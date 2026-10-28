@@ -10,6 +10,8 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cp .build/release/AltTab "$APP/Contents/MacOS/"
 cp Info.plist "$APP/Contents/"
+mkdir -p "$APP/Contents/Resources"
+cp AppIcon.icns "$APP/Contents/Resources/"
 codesign --force -s "${SIGN_IDENTITY:--}" "$APP"
 mkdir -p ~/Applications
 rm -rf ~/Applications/AltTab.app
