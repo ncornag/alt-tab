@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SwitcherCore
 
 if CommandLine.arguments.contains("--list") {
@@ -22,12 +23,16 @@ if CommandLine.arguments.contains("--list") {
 /// Delay before the strip appears, so quick taps switch without flashing it.
 private let showDelay = 0.1
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let windows = Windows()
     private let panel = StripPanel()
     private var switcher = Switcher()
     private var tap: EventTap?
     private var delay: DispatchWorkItem?
+    private var statusItem: NSStatusItem?
+    private let grantItem = NSMenuItem(title: "Grant Accessibility…", action: #selector(openAccessibility), keyEquivalent: "")
+    private let loginItem = NSMenuItem(title: "Launch at login", action: #selector(toggleLogin), keyEquivalent: "")
+    private var isBundled: Bool { Bundle.main.bundleURL.pathExtension == "app" }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         panel.onHover = { [unowned self] in run(.hover($0)) }
@@ -52,7 +57,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panel.dismiss()
             panel.alphaValue = 1
         }
+        setUpStatusItem()
         startTap(prompt: true)
+    }
+
+    private func setUpStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = NSImage(systemSymbolName: "rectangle.3.group", accessibilityDescription: "FastSwitcher")
+        item.button?.image?.isTemplate = true
+        let menu = NSMenu()
+        menu.delegate = self
+        menu.autoenablesItems = false
+        grantItem.target = self
+        loginItem.target = self
+        menu.items = [grantItem, loginItem, .separator(),
+                      NSMenuItem(title: "Quit FastSwitcher", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")]
+        item.menu = menu
+        statusItem = item
+
+        if isBundled && !UserDefaults.standard.bool(forKey: "didSetLoginDefault") {
+            try? SMAppService.mainApp.register()
+            UserDefaults.standard.set(true, forKey: "didSetLoginDefault")
+        }
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        grantItem.isHidden = AXIsProcessTrusted()
+        loginItem.isEnabled = isBundled
+        loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+    }
+
+    @objc private func openAccessibility() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+    }
+
+    @objc private func toggleLogin() {
+        if SMAppService.mainApp.status == .enabled {
+            try? SMAppService.mainApp.unregister()
+        } else {
+            try? SMAppService.mainApp.register()
+        }
     }
 
     private func startTap(prompt: Bool) {
