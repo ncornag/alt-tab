@@ -1,4 +1,5 @@
 import AppKit
+import SwitcherCore
 
 if CommandLine.arguments.contains("--list") {
     let windows = Windows()
@@ -17,3 +18,119 @@ if CommandLine.arguments.contains("--list") {
     print(String(format: "current() took %.1f ms", ms))
     exit(0)
 }
+
+/// Delay before the strip appears, so quick taps switch without flashing it.
+private let showDelay = 0.1
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let windows = Windows()
+    private let panel = StripPanel()
+    private var switcher = Switcher()
+    private var tap: EventTap?
+    private var delay: DispatchWorkItem?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        panel.onHover = { [unowned self] in run(.hover($0)) }
+        panel.onClick = { [unowned self] in run(.click($0)) }
+
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [unowned self] _ in
+            run(.windowsChanged(windows.current()))
+        }
+        center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [unowned self] n in
+            guard let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            windows.refreshTitles(for: [app.processIdentifier]) {}
+        }
+
+        // Warm up enumeration, titles and the panel's first draw (~150 ms cold) so the first Cmd-Tab is fast.
+        let current = windows.current()
+        windows.refreshTitles(for: Set(current.map(\.pid))) {}
+        panel.render(current.map { Tile(icon: windows.icon(for: $0.pid), title: windows.title(for: $0)) }, selected: 0)
+        panel.alphaValue = 0
+        panel.present()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [unowned self] in
+            panel.dismiss()
+            panel.alphaValue = 1
+        }
+        startTap(prompt: true)
+    }
+
+    private func startTap(prompt: Bool) {
+        if prompt {
+            AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
+        }
+        if let tap = EventTap(handler: { [unowned self] in handleKey($0, $1) }) {
+            self.tap = tap
+        } else {
+            if prompt { print("FastSwitcher: waiting for Accessibility permission…") }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.startTap(prompt: false) }
+        }
+    }
+
+    private func handleKey(_ type: CGEventType, _ event: CGEvent) -> Bool {
+        let action = classify(type: type, keyCode: event.getIntegerValueField(.keyboardEventKeycode),
+                              flags: event.flags, active: switcher.isActive)
+        switch action {
+        case .tab, .shiftTab:
+            let wasActive = switcher.isActive
+            if wasActive { run(.windowsChanged(windows.current())) }
+            let list = wasActive ? [] : windows.current()
+            run(action == .tab ? .tab(windows: list) : .shiftTab(windows: list))
+            if !wasActive && switcher.isActive {
+                windows.refreshTitles(for: Set(switcher.items.map(\.pid))) { [unowned self] in
+                    if switcher.isVisible { render() }
+                }
+            }
+            return true
+        case .escape:
+            run(.escape)
+            return true
+        case .swallow:
+            return true
+        case .cmdReleased:
+            run(.cmdReleased)
+            return false
+        case .passThrough:
+            return false
+        }
+    }
+
+    private func run(_ event: SwitcherEvent) {
+        let start = Date()
+        for effect in switcher.handle(event) {
+            switch effect {
+            case .startDelay:
+                delay?.cancel()
+                let item = DispatchWorkItem { [unowned self] in
+                    let held = CGEventSource.flagsState(.combinedSessionState).contains(.maskCommand)
+                    run(.delayElapsed(cmdHeld: held))
+                }
+                delay = item
+                DispatchQueue.main.asyncAfter(deadline: .now() + showDelay, execute: item)
+            case .show:
+                render()
+                panel.present()
+                #if DEBUG
+                print(String(format: "strip shown in %.1f ms", Date().timeIntervalSince(start) * 1000))
+                #endif
+            case .redraw:
+                render()
+            case .hide:
+                panel.dismiss()
+            case .focus(let window):
+                windows.focus(window)
+            }
+        }
+    }
+
+    private func render() {
+        panel.render(switcher.items.map { Tile(icon: windows.icon(for: $0.pid), title: windows.title(for: $0)) },
+                     selected: switcher.selected)
+    }
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.accessory)
+app.run()
