@@ -1,4 +1,5 @@
 import AppKit
+import os
 import ServiceManagement
 import SwitcherCore
 
@@ -29,6 +30,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var switcher = Switcher()
     private var tap: EventTap?
     private var delay: DispatchWorkItem?
+    /// Last window we focused; the window order can lag behind it for a moment.
+    private var lastFocus: (window: WindowItem, at: Date)?
+    /// Whether a Cmd-Tab session is open, as seen by the tap thread, which must decide synchronously
+    /// what to swallow. The tap thread sets it on key events; main clears it when it ends a session itself.
+    private let tapActive = OSAllocatedUnfairLock(initialState: false)
+    /// Tap thread only: the Esc that cancelled a session also has its key-up swallowed.
+    private var swallowEscUp = false
     private var statusItem: NSStatusItem?
     private let grantItem = NSMenuItem(title: "Grant Accessibility…", action: #selector(openAccessibility), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Launch at login", action: #selector(toggleLogin), keyEquivalent: "")
@@ -39,7 +47,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.onClick = { [unowned self] in run(.click($0)) }
 
         let center = NSWorkspace.shared.notificationCenter
-        center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [unowned self] _ in
+        center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [unowned self] n in
+            if let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
+                windows.forget(pid: app.processIdentifier)
+            }
             run(.windowsChanged(windows.current()))
         }
         center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [unowned self] n in
@@ -50,12 +61,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Warm up enumeration, titles and the panel's first draw (~150 ms cold) so the first Cmd-Tab is fast.
         let current = windows.current()
         windows.refreshTitles(for: Set(current.map(\.pid))) {}
-        panel.render(current.map { Tile(icon: windows.icon(for: $0.pid), title: windows.title(for: $0)) }, selected: 0)
-        panel.alphaValue = 0
-        panel.present()
+        panel.warmUp(current.map { Tile(icon: windows.icon(for: $0.pid), title: windows.title(for: $0)) })
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [unowned self] in
-            panel.dismiss()
-            panel.alphaValue = 1
+            if !switcher.isVisible { panel.dismiss() }  // a real Cmd-Tab may have shown it meanwhile
         }
         setUpStatusItem()
         startTap(prompt: true)
@@ -105,9 +113,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if let tap = EventTap(handler: { [unowned self] in handleKey($0, $1) }) {
             tap.onReenabled = { [unowned self] in
-                if switcher.isActive && !CGEventSource.flagsState(.combinedSessionState).contains(.maskCommand) {
-                    run(.cmdReleased)  // the release happened while the tap was disabled
-                }
+                guard !CGEventSource.flagsState(.combinedSessionState).contains(.maskCommand) else { return }
+                tapActive.withLock { $0 = false }
+                DispatchQueue.main.async { [unowned self] in run(.cmdReleased) }  // release missed while disabled
             }
             self.tap = tap
         } else {
@@ -116,39 +124,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Runs on the tap thread: decide synchronously whether to swallow, then hand the work to main.
     private func handleKey(_ type: CGEventType, _ event: CGEvent) -> Bool {
-        let action = classify(type: type, keyCode: event.getIntegerValueField(.keyboardEventKeycode),
-                              flags: event.flags, active: switcher.isActive)
+        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+        if type == .keyUp && keyCode == 53 && swallowEscUp {
+            swallowEscUp = false
+            return true
+        }
+        let action = classify(type: type, keyCode: keyCode, flags: event.flags, active: tapActive.withLock { $0 })
         switch action {
         case .tab, .shiftTab:
-            let wasActive = switcher.isActive
-            if wasActive { run(.windowsChanged(windows.current())) }
-            let list = wasActive ? [] : windows.current()
-            // If the frontmost app has no window (last one closed, desktop clicked), the first window is the previous one.
-            let skipFirst = list.first?.pid == NSWorkspace.shared.frontmostApplication?.processIdentifier
-            run(action == .tab ? .tab(windows: list, skipFirst: skipFirst) : .shiftTab(windows: list))
-            if !wasActive && switcher.isActive {
-                windows.refreshTitles(for: Set(switcher.items.map(\.pid))) { [unowned self] in
-                    if switcher.isVisible { render() }
-                }
-            }
+            tapActive.withLock { $0 = true }
+            DispatchQueue.main.async { [unowned self] in tabPressed(forward: action == .tab) }
             return true
         case .escape:
-            run(.escape)
+            tapActive.withLock { $0 = false }
+            swallowEscUp = true
+            DispatchQueue.main.async { [unowned self] in run(.escape) }
             return true
         case .swallow:
             return true
         case .cmdReleased:
-            run(.cmdReleased)
+            tapActive.withLock { $0 = false }
+            DispatchQueue.main.async { [unowned self] in run(.cmdReleased) }
             return false
         case .passThrough:
             return false
         }
     }
 
+    private func tabPressed(forward: Bool) {
+        if switcher.isActive {
+            run(.windowsChanged(windows.current()))
+            run(forward ? .tab(windows: []) : .shiftTab(windows: []))
+            return
+        }
+        var list = windows.current()
+        // If the frontmost app has no window (last one closed, desktop clicked), the first window is the previous one.
+        var skipFirst = list.first?.pid == NSWorkspace.shared.frontmostApplication?.processIdentifier
+        // ponytail: the window order can lag a switch made <0.5 s ago; trust our own last focus instead
+        if let last = lastFocus, Date().timeIntervalSince(last.at) < 0.5, let i = list.firstIndex(of: last.window) {
+            list.insert(list.remove(at: i), at: 0)
+            skipFirst = true
+        }
+        run(forward ? .tab(windows: list, skipFirst: skipFirst) : .shiftTab(windows: list))
+        guard switcher.isActive else {
+            tapActive.withLock { $0 = false }  // no windows: nothing to switch to
+            return
+        }
+        windows.refreshTitles(for: Set(switcher.items.map(\.pid))) { [unowned self] in
+            if switcher.isVisible { render() }
+        }
+    }
+
     private func run(_ event: SwitcherEvent) {
         let start = Date()
-        for effect in switcher.handle(event) {
+        let effects = switcher.handle(event)
+        if !switcher.isActive {
+            switch event {
+            case .click, .delayElapsed, .windowsChanged: tapActive.withLock { $0 = false }  // ended on main
+            default: break
+            }
+        }
+        for effect in effects {
             switch effect {
             case .startDelay:
                 delay?.cancel()
@@ -169,6 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .hide:
                 panel.dismiss()
             case .focus(let window):
+                lastFocus = (window, Date())
                 windows.focus(window)
             }
         }

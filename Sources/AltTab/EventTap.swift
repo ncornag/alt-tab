@@ -1,11 +1,13 @@
 import CoreGraphics
+import Foundation
 
-/// HID-level keyboard tap on the main run loop (session level is too late: the native
-/// Cmd-Tab switcher fires before it, even with its symbolic hotkey disabled). The handler returns true to swallow the event.
+/// HID-level keyboard tap: it sees Cmd-Tab before session-level taps (other switchers) and before the
+/// system switcher acts on it. Runs on its own thread so a busy main thread never delays typing.
+/// The handler is called on that thread and returns true to swallow the event.
 final class EventTap {
     private var tap: CFMachPort?
     private let handler: (CGEventType, CGEvent) -> Bool
-    /// Called after macOS disabled the tap and it was re-enabled; events in between were missed.
+    /// Called on the tap thread after macOS disabled the tap and it was re-enabled; events in between were missed.
     var onReenabled: () -> Void = {}
 
     init?(handler: @escaping (CGEventType, CGEvent) -> Bool) {
@@ -21,7 +23,14 @@ final class EventTap {
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ) else { return nil }
         self.tap = tap
-        CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+        let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
+        let thread = Thread {
+            CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
+            CFRunLoopRun()
+        }
+        thread.name = "event-tap"
+        thread.qualityOfService = .userInteractive
+        thread.start()
     }
 
     private func handle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {

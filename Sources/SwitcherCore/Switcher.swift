@@ -54,6 +54,7 @@ public struct Switcher {
         case .windowsChanged(let windows):
             guard isActive else { return [] }
             guard !windows.isEmpty else { return reset() }
+            guard windows != items else { return [] }
             let current = items[selected]
             items = windows
             selected = windows.firstIndex(of: current) ?? min(selected, windows.count - 1)

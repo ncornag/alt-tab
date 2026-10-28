@@ -57,14 +57,27 @@ final class StripPanel: NSPanel {
             view.configure(tiles[i], selected: i == selected)
         }
         setContentSize(stack.fittingSize)
+        if isVisible { centerOnMainScreen() }
     }
 
     func present() {
+        centerOnMainScreen()
+        alphaValue = 1
+        restingMouse = NSEvent.mouseLocation
+        orderFrontRegardless()
+    }
+
+    /// Draws once while invisible so the first real show doesn't pay the cold first-draw cost.
+    func warmUp(_ tiles: [Tile]) {
+        render(tiles, selected: 0)
+        alphaValue = 0
+        orderFrontRegardless()
+    }
+
+    private func centerOnMainScreen() {
         if let screen = NSScreen.main?.frame {
             setFrameOrigin(NSPoint(x: screen.midX - frame.width / 2, y: screen.midY - frame.height / 2))
         }
-        restingMouse = NSEvent.mouseLocation
-        orderFrontRegardless()
     }
 
     func dismiss() {
