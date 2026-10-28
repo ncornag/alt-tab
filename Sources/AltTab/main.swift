@@ -63,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func setUpStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName: "rectangle.3.group", accessibilityDescription: "FastSwitcher")
+        item.button?.image = NSImage(systemSymbolName: "rectangle.3.group", accessibilityDescription: "AltTab")
         item.button?.image?.isTemplate = true
         let menu = NSMenu()
         menu.delegate = self
@@ -71,7 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         grantItem.target = self
         loginItem.target = self
         menu.items = [grantItem, loginItem, .separator(),
-                      NSMenuItem(title: "Quit FastSwitcher", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")]
+                      NSMenuItem(title: "Quit AltTab", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")]
         item.menu = menu
         statusItem = item
 
@@ -106,7 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let tap = EventTap(handler: { [unowned self] in handleKey($0, $1) }) {
             self.tap = tap
         } else {
-            if prompt { print("FastSwitcher: waiting for Accessibility permission…") }
+            if prompt { print("AltTab: waiting for Accessibility permission…") }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.startTap(prompt: false) }
         }
     }

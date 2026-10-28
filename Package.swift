@@ -2,11 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "FastSwitcher",
+    name: "AltTab",
     platforms: [.macOS(.v14)],
     targets: [
         .target(name: "SwitcherCore"),
-        .executableTarget(name: "FastSwitcher", dependencies: ["SwitcherCore"]),
+        .executableTarget(name: "AltTab", dependencies: ["SwitcherCore"]),
     ],
     swiftLanguageModes: [.v5]
 )
