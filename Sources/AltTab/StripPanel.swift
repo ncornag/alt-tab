@@ -46,7 +46,8 @@ final class StripPanel: NSPanel {
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.maximumNumberOfLines = 1
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        // below fittingSizeCompression (50): the title never widens the strip, it truncates instead
+        titleLabel.setContentCompressionResistancePriority(.init(48), for: .horizontal)
 
         blur.addSubview(stack)
         blur.addSubview(titleLabel)
@@ -79,7 +80,7 @@ final class StripPanel: NSPanel {
             titleLabel.stringValue = tiles[selected].title
             titleCenter?.isActive = false
             titleCenter = titleLabel.centerXAnchor.constraint(equalTo: views[selected].centerXAnchor)
-            titleCenter?.priority = .defaultHigh  // yields to the strip edges
+            titleCenter?.priority = .init(45)  // yields to the strip edges and never resizes it
             titleCenter?.isActive = true
         }
         if let content = contentView { setContentSize(content.fittingSize) }
