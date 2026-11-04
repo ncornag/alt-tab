@@ -6,7 +6,6 @@ private let axTimeout: Float = 0.1
 
 /// Live window source. Public API is main-thread only; AX calls always run on background queues.
 final class Windows {
-    private var titles: [UInt32: String] = [:]
     private var axWindows: [UInt32: (pid: Int32, element: AXUIElement)] = [:]
     private var apps: [Int32: (name: String, icon: NSImage)] = [:]
     private var badges: [String: String] = [:]  // app name → Dock badge
@@ -23,23 +22,21 @@ final class Windows {
         return switchableWindows(info, appPIDs: apps, ownPID: ownPID)
     }
 
-    /// Re-reads titles of each app's windows, dropping cached windows the app no longer has.
-    func refreshTitles(for pids: Set<Int32>, done: @escaping () -> Void) {
+    /// Re-reads each app's AX windows, dropping cached windows the app no longer has.
+    func refreshWindows(for pids: Set<Int32>, done: @escaping () -> Void) {
         let group = DispatchGroup()
         for pid in pids {
             _ = app(pid)  // warm name/icon on main, outside the keypress path where possible
             group.enter()
             DispatchQueue.global(qos: .userInitiated).async {
-                let found = Self.axWindows(of: pid, withTitles: true)
+                let found = Self.axWindows(of: pid)
                 DispatchQueue.main.async {
                     let ids = Set(found.map(\.id))
                     for (id, cached) in self.axWindows where cached.pid == pid && !ids.contains(id) {
                         self.axWindows[id] = nil
-                        self.titles[id] = nil
                     }
                     for w in found {
                         self.axWindows[w.id] = (pid, w.element)
-                        self.titles[w.id] = w.title
                     }
                     group.leave()
                 }
@@ -68,12 +65,11 @@ final class Windows {
         apps[pid] = nil
         for (id, cached) in axWindows where cached.pid == pid {
             axWindows[id] = nil
-            titles[id] = nil
         }
     }
 
     func title(for ref: WindowItem) -> String {
-        displayTitle(titles[ref.windowID], appName: app(ref.pid).name)
+        app(ref.pid).name
     }
 
     func icon(for pid: Int32) -> NSImage {
@@ -97,7 +93,7 @@ final class Windows {
         focusQueue.async {
             let app = AXUIElementCreateApplication(ref.pid)
             AXUIElementSetMessagingTimeout(app, axTimeout)
-            let window = cached ?? Self.axWindows(of: ref.pid, withTitles: false).first { $0.id == ref.windowID }?.element
+            let window = cached ?? Self.axWindows(of: ref.pid).first { $0.id == ref.windowID }?.element
             if let window {
                 AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
                 AXUIElementPerformAction(window, kAXRaiseAction as CFString)
@@ -147,7 +143,7 @@ final class Windows {
     }
 
     /// Blocking AX query (bounded by the messaging timeout); call off the main thread.
-    private static func axWindows(of pid: Int32, withTitles: Bool) -> [(id: UInt32, title: String?, element: AXUIElement)] {
+    private static func axWindows(of pid: Int32) -> [(id: UInt32, element: AXUIElement)] {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, axTimeout)
         var value: CFTypeRef?
@@ -157,9 +153,7 @@ final class Windows {
             AXUIElementSetMessagingTimeout(w, axTimeout)
             var id: CGWindowID = 0
             guard _AXUIElementGetWindow(w, &id) == .success else { return nil }
-            var title: CFTypeRef?
-            if withTitles { AXUIElementCopyAttributeValue(w, kAXTitleAttribute as CFString, &title) }
-            return (id, title as? String, w)
+            return (id, w)
         }
     }
 }
