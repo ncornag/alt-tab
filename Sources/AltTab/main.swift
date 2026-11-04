@@ -10,12 +10,12 @@ if CommandLine.arguments.contains("--list") {
     let refs = windows.current()
     let ms = Date().timeIntervalSince(start) * 1000
     var finished = false
-    windows.refreshWindows(for: Set(refs.map(\.pid))) { finished = true }
+    windows.refreshTitles(for: Set(refs.map(\.pid))) { finished = true }
     let deadline = Date().addingTimeInterval(1)
     while !finished && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
     for r in refs {
         let app = NSRunningApplication(processIdentifier: r.pid)?.localizedName ?? "?"
-        print("\(r.windowID)\t\(r.pid)\t\(app)\t\(windows.title(for: r))")
+        print("\(r.windowID)\t\(r.pid)\t\(app)\t\(windows.title(for: r, among: refs))")
     }
     print(String(format: "current() took %.1f ms", ms))
     exit(0)
@@ -55,14 +55,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [unowned self] n in
             guard let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-            windows.refreshWindows(for: [app.processIdentifier]) {}
+            windows.refreshTitles(for: [app.processIdentifier]) {}
         }
 
-        // Warm up enumeration, AX windows and the panel's first draw (~150 ms cold) so the first Cmd-Tab is fast.
+        // Warm up enumeration, titles and the panel's first draw (~150 ms cold) so the first Cmd-Tab is fast.
         let current = windows.current()
-        windows.refreshWindows(for: Set(current.map(\.pid))) {}
+        windows.refreshTitles(for: Set(current.map(\.pid))) {}
         windows.refreshBadges {}
-        panel.warmUp(current.map { Tile(icon: windows.icon(for: $0.pid), title: windows.title(for: $0), badge: windows.badge(for: $0.pid)) })
+        panel.warmUp(current.map { Tile(icon: windows.icon(for: $0.pid), title: windows.title(for: $0, among: current), badge: windows.badge(for: $0.pid)) })
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [unowned self] in
             if !switcher.isVisible { panel.dismiss() }  // a real Cmd-Tab may have shown it meanwhile
         }
@@ -173,7 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             tapActive.withLock { $0 = false }  // no windows: nothing to switch to
             return
         }
-        windows.refreshWindows(for: Set(switcher.items.map(\.pid))) { [unowned self] in
+        windows.refreshTitles(for: Set(switcher.items.map(\.pid))) { [unowned self] in
             if switcher.isVisible { render() }
         }
         windows.refreshBadges { [unowned self] in
@@ -218,7 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func render() {
-        panel.render(switcher.items.map { Tile(icon: windows.icon(for: $0.pid), title: windows.title(for: $0), badge: windows.badge(for: $0.pid)) },
+        panel.render(switcher.items.map { Tile(icon: windows.icon(for: $0.pid), title: windows.title(for: $0, among: switcher.items), badge: windows.badge(for: $0.pid)) },
                      selected: switcher.selected)
     }
 }

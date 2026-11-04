@@ -18,3 +18,8 @@ public func switchableWindows(_ info: [[String: Any]], appPIDs: Set<Int32>, ownP
         return WindowItem(windowID: id, pid: pid)
     }
 }
+
+public func displayTitle(_ axTitle: String?, appName: String) -> String {
+    guard let t = axTitle, !t.trimmingCharacters(in: .whitespaces).isEmpty else { return appName }
+    return t
+}
