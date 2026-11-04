@@ -83,7 +83,11 @@ final class Windows {
     private func app(_ pid: Int32) -> (name: String, icon: NSImage) {
         if let cached = apps[pid] { return cached }
         let running = NSRunningApplication(processIdentifier: pid)
-        let entry = (running?.localizedName ?? "", running?.icon ?? NSWorkspace.shared.icon(for: .application))
+        // Icons/<bundle id>.png replaces the system icon, which macOS darkens in dark mode
+        let custom = running?.bundleIdentifier
+            .flatMap { Bundle.main.url(forResource: $0, withExtension: "png", subdirectory: "Icons") }
+            .flatMap(NSImage.init(contentsOf:))
+        let entry = (running?.localizedName ?? "", custom ?? running?.icon ?? NSWorkspace.shared.icon(for: .application))
         apps[pid] = entry
         return entry
     }
