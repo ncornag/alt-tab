@@ -86,13 +86,45 @@ final class Windows {
     private func app(_ pid: Int32) -> (name: String, icon: NSImage) {
         if let cached = apps[pid] { return cached }
         let running = NSRunningApplication(processIdentifier: pid)
-        // Icons/<bundle id>.png replaces the system icon, which macOS darkens in dark mode
+        // Icons/<bundle id>.png replaces the system icon; otherwise the light icon, whatever the system icon style
         let custom = running?.bundleIdentifier
             .flatMap { Bundle.main.url(forResource: $0, withExtension: "png", subdirectory: "Icons") }
             .flatMap(NSImage.init(contentsOf:))
-        let entry = (running?.localizedName ?? "", custom ?? running?.icon ?? NSWorkspace.shared.icon(for: .application))
+        let icon = custom ?? running?.bundleURL.flatMap(Self.lightIcon) ?? running?.icon ?? NSWorkspace.shared.icon(for: .application)
+        let entry = (running?.localizedName ?? "", icon)
         apps[pid] = entry
         return entry
+    }
+
+    /// The app's Default (light) icon even when the system icon style is Dark/Tinted/Clear.
+    // ponytail: private IconServices API (ISBundleIcon + ISImageDescriptor, appearance 0 = light);
+    // if a macOS update breaks it this returns nil and the system-styled icon shows instead
+    private static func lightIcon(_ bundle: URL) -> NSImage? {
+        typealias InitURL = @convention(c) (AnyObject, Selector, NSURL) -> AnyObject?
+        typealias InitSize = @convention(c) (AnyObject, Selector, CGSize, CGFloat) -> AnyObject?
+        typealias SetInt = @convention(c) (AnyObject, Selector, Int) -> Void
+        typealias Prepare = @convention(c) (AnyObject, Selector, AnyObject) -> Unmanaged<AnyObject>?
+        typealias GetCG = @convention(c) (AnyObject, Selector) -> Unmanaged<CGImage>?
+        func imp<T>(_ obj: AnyObject, _ sel: Selector, _: T.Type) -> T? {
+            guard obj.responds(to: sel), let m = class_getMethodImplementation(object_getClass(obj), sel) else { return nil }
+            return unsafeBitCast(m, to: T.self)
+        }
+        let initURL = NSSelectorFromString("initWithBundleURL:"), initSize = NSSelectorFromString("initWithSize:scale:")
+        let setAppearance = NSSelectorFromString("setAppearance:"), setVariant = NSSelectorFromString("setAppearanceVariant:")
+        let prepare = NSSelectorFromString("prepareImageForDescriptor:"), cgImage = NSSelectorFromString("CGImage")
+        guard let iconClass = NSClassFromString("ISBundleIcon") as? NSObject.Type,
+              let descClass = NSClassFromString("ISImageDescriptor") as? NSObject.Type,
+              case let rawIcon = iconClass.perform(NSSelectorFromString("alloc")).takeUnretainedValue(), let icon = imp(rawIcon, initURL, InitURL.self)?(rawIcon, initURL, bundle as NSURL),
+              case let rawDesc = descClass.perform(NSSelectorFromString("alloc")).takeUnretainedValue(),
+              let desc = imp(rawDesc, initSize, InitSize.self)?(rawDesc, initSize, CGSize(width: 84, height: 84), 2),
+              let setA = imp(desc, setAppearance, SetInt.self), let setV = imp(desc, setVariant, SetInt.self)
+        else { return nil }
+        setA(desc, setAppearance, 0)
+        setV(desc, setVariant, 0)
+        guard let image = imp(icon, prepare, Prepare.self)?(icon, prepare, desc)?.takeUnretainedValue(),
+              let cg = imp(image, cgImage, GetCG.self)?(image, cgImage)?.takeUnretainedValue()
+        else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: 84, height: 84))
     }
 
     func focus(_ ref: WindowItem) {
