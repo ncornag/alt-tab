@@ -86,14 +86,28 @@ final class Windows {
     private func app(_ pid: Int32) -> (name: String, icon: NSImage) {
         if let cached = apps[pid] { return cached }
         let running = NSRunningApplication(processIdentifier: pid)
+        // a helper app inside another app's bundle shows as that app (Steam's window belongs to Steam Helper)
+        let outer = running?.bundleURL.flatMap(Self.enclosingApp)
+        let bundleURL = outer?.bundleURL ?? running?.bundleURL
         // Icons/<bundle id>.png replaces the system icon; otherwise the light icon, whatever the system icon style
-        let custom = running?.bundleIdentifier
+        let custom = (outer?.bundleIdentifier ?? running?.bundleIdentifier)
             .flatMap { Bundle.main.url(forResource: $0, withExtension: "png", subdirectory: "Icons") }
             .flatMap(NSImage.init(contentsOf:))
-        let icon = custom ?? running?.bundleURL.flatMap(Self.lightIcon) ?? running?.icon ?? NSWorkspace.shared.icon(for: .application)
-        let entry = (running?.localizedName ?? "", icon)
+        let icon = custom ?? bundleURL.flatMap(Self.lightIcon) ?? running?.icon ?? NSWorkspace.shared.icon(for: .application)
+        let name = outer.map { FileManager.default.displayName(atPath: $0.bundlePath) } ?? running?.localizedName ?? ""
+        let entry = (name, icon)
         apps[pid] = entry
         return entry
+    }
+
+    /// The app bundle that holds this bundle in its Contents folder, if any.
+    private static func enclosingApp(_ bundle: URL) -> Bundle? {
+        var dir = bundle.deletingLastPathComponent()
+        while dir.pathComponents.count > 1 {
+            if dir.lastPathComponent == "Contents" { return Bundle(url: dir.deletingLastPathComponent()) }
+            dir = dir.deletingLastPathComponent()
+        }
+        return nil
     }
 
     /// The app's Default (light) icon even when the system icon style is Dark/Tinted/Clear.
