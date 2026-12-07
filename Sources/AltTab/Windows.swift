@@ -187,7 +187,9 @@ final class Windows {
         var result: [String: String] = [:]
         for list in children(AXUIElementCreateApplication(dock.processIdentifier)) {
             for item in children(list) {
-                if let title = string(item, kAXTitleAttribute), let label = string(item, "AXStatusLabel"), !label.isEmpty {
+                // app items only: the Handoff item carries the device model as its status label
+                if string(item, kAXSubroleAttribute) == "AXApplicationDockItem",
+                   let title = string(item, kAXTitleAttribute), let label = string(item, "AXStatusLabel"), !label.isEmpty {
                     result[title] = label
                 }
             }
